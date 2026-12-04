@@ -1,7 +1,8 @@
 class PhoneMirror < Formula
   desc "Mirror Android devices and transfer files from macOS"
   homepage "https://github.com/2021Dt/phone-mirror"
-  url "https://github.com/2021Dt/phone-mirror.git", tag: "v0.3.0"
+  url "https://github.com/2021Dt/phone-mirror/archive/refs/tags/v0.3.0.tar.gz"
+  sha256 "bb82daabaf3500e2fb1f574993d1d31b7e0e257719f5c0686b70e2a05523e239"
 
   depends_on "meson" => :build
   depends_on "ninja" => :build
