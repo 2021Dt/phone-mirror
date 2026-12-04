@@ -9,7 +9,7 @@ function phone {
       phone send [Mac文件 ...] | phone get [手机文件 ...] [--to Mac目录]（可在子命令前加 -s 序列号）
       phone folder [Mac目录 | --reset]
       投屏选项：-S / --screen-off、--screen-on、--keyboard=sdk / --keyboard=uhid
-                --screen-off-timeout=秒数 或 --keep-active
+                --screen-off-timeout=秒数 或 --keep-active、--trackpad=touch / --trackpad=wheel
       phone pair 地址:配对端口 | phone connect 地址:连接端口'
     local -a launch_options scrcpy_options
     local requested= endpoint= endpoint_host adb_bin scrcpy_bin
@@ -18,7 +18,7 @@ function phone {
         shift 2
     fi
     if [[ $1 != (send|get|folder) ]]; then
-        while [[ ${argv[-1]} == (-S|--screen-off|--screen-on|--keyboard=sdk|--keyboard=uhid|--screen-off-timeout=*|--keep-active) ]]; do
+        while [[ ${argv[-1]} == (-S|--screen-off|--screen-on|--keyboard=sdk|--keyboard=uhid|--screen-off-timeout=*|--keep-active|--trackpad=touch|--trackpad=wheel) ]]; do
             launch_options=("${argv[-1]}" "${launch_options[@]}")
             shift -p
         done
@@ -65,6 +65,8 @@ function phone {
   phone --screen-on --screen-off-timeout=300
                                     亮屏启动，空闲 5 分钟后自动休眠
   phone usb --keep-active           USB 熄屏投屏，阻止空闲休眠，与默认行为相同
+  phone --trackpad=touch            双指轻扫模拟手机上的单指拖动（Homebrew 版默认）
+  phone --trackpad=wheel            这次投屏使用 scrcpy 原生滚轮，适合按滚轮滚动的应用
   投屏选项放在命令末尾，可以组合，例如：
   phone usb --screen-on --keyboard=sdk
 
@@ -194,11 +196,14 @@ function phone {
     esac
 
     local screen_off=yes keyboard_mode=uhid screen_timeout= keep_active=yes keep_active_explicit=no option
+    local touch_client=$script_dir/phone-scrcpy-touch trackpad=wheel
+    [[ -x $touch_client ]] && trackpad=touch
     for option in "${launch_options[@]}"; do
         case $option in
             -S|--screen-off) screen_off=yes ;;
             --screen-on) screen_off=no ;;
             --keyboard=*) keyboard_mode=${option#*=} ;;
+            --trackpad=*) trackpad=${option#*=} ;;
             --keep-active) keep_active_explicit=yes ;;
             --screen-off-timeout=*)
                 screen_timeout=${option#*=}
@@ -273,8 +278,16 @@ function phone {
         return $?
     fi
 
-    scrcpy_bin=$(whence -p scrcpy) || { print -ru2 -- 'phone：找不到 scrcpy。'; return 127; }
     scrcpy_options=("--keyboard=$keyboard_mode")
+    if [[ $trackpad == touch ]]; then
+        [[ -x $touch_client && -r $script_dir/scrcpy-server ]] || {
+            print -ru2 -- 'phone：缺少触控板客户端或配套服务端。可重新安装 phone-mirror，或用 phone --trackpad=wheel 投屏。'
+            return 1
+        }
+        scrcpy_bin=$touch_client
+    else
+        scrcpy_bin=$(whence -p scrcpy) || { print -ru2 -- 'phone：找不到 scrcpy。'; return 127; }
+    fi
     if [[ $screen_off == yes ]]; then
         scrcpy_options+=(--turn-screen-off)
     fi
@@ -288,6 +301,9 @@ function phone {
   导航：⌘1 主屏幕 / ⌘2 最近任务 / Option+B 返回
   输入：Option+C 复制 / Option+V 粘贴 Mac 剪贴板内容
   窗口：Option+F 全屏 / Option+Q 退出'
+    if [[ $trackpad == touch ]]; then
+        print -ru2 -- '  触控板：双指轻扫模拟单指拖动，松手由手机处理惯性。'
+    fi
     if [[ $keyboard_mode == uhid ]]; then
         print -ru2 -- '  键盘：Option+K 设置手机实体键盘布局，中文由手机输入法处理'
     fi
@@ -300,6 +316,7 @@ function phone {
   文件：⌘U 发到手机 / ⌘D 取回 Mac / ⌘, 选择 Mac 保存目录'
     local hotkeys_bin=$script_dir/phone-hotkeys
     (
+        if [[ $trackpad == touch ]]; then export SCRCPY_SERVER_PATH=$script_dir/scrcpy-server; fi
         if [[ -x $hotkeys_bin ]]; then
             "$hotkeys_bin" "$adb_bin" "$target" </dev/null &!
         else

@@ -23,6 +23,8 @@ command -v adb >/dev/null || brew install --cask android-platform-tools
 
 连接多台手机时，用 `phone list` 查看序列号，再用 `phone -s 序列号` 指定设备。
 
+**Mac 触控板**　在投屏内容上双指轻扫，相当于在手机上用一根手指拖动。横滑翻页、竖滑滚动都由当前 App 处理。需要原生滚轮时，运行 `phone --trackpad=wheel`，仅对本次投屏生效。
+
 <details>
 <summary>通过 Wi-Fi 连接（Android 11 及以上）</summary>
 
@@ -69,5 +71,5 @@ phone get 周报.pdf 照片.jpg --to ~/Desktop  # 从手机取回，存到 Mac �
 ## 更新与帮助
 
 - 更新 phone-mirror　`brew update && brew upgrade 2021dt/phone-mirror/phone-mirror`
-- 单独更新 scrcpy　`phone update`
+- 单独更新滚轮模式使用的 scrcpy　`phone update`。默认触控板客户端随 phone-mirror 更新。
 - 查看所有选项和快捷键　`phone -h`
