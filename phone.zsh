@@ -7,17 +7,18 @@ function phone {
     local usage='用法：phone [投屏选项] | phone usb [序列号] [投屏选项]
       phone -s 序列号 [投屏选项] | phone list | phone update | phone -h
       phone send [Mac文件 ...] | phone get [手机文件 ...] [--to Mac目录]（可在子命令前加 -s 序列号）
+      phone search 关键词 [手机目录]（可在子命令前加 -s 序列号）
       phone folder [Mac目录 | --reset]
       投屏选项：-S / --screen-off、--screen-on、--keyboard=sdk / --keyboard=uhid
                 --screen-off-timeout=秒数 或 --keep-active、--trackpad=touch / --trackpad=wheel
       phone pair 地址:配对端口 | phone connect 地址:连接端口'
     local -a launch_options scrcpy_options
     local requested= endpoint= endpoint_host adb_bin scrcpy_bin
-    if [[ $1 == -s && -n $2 && $2 != -* && $3 == (send|get) ]]; then
+    if [[ $1 == -s && -n $2 && $2 != -* && $3 == (send|get|search) ]]; then
         requested=$2
         shift 2
     fi
-    if [[ $1 != (send|get|folder) ]]; then
+    if [[ $1 != (send|get|search|folder) ]]; then
         while [[ ${argv[-1]} == (-S|--screen-off|--screen-on|--keyboard=sdk|--keyboard=uhid|--screen-off-timeout=*|--keep-active|--trackpad=touch|--trackpad=wheel) ]]; do
             launch_options=("${argv[-1]}" "${launch_options[@]}")
             shift -p
@@ -37,7 +38,8 @@ function phone {
 命令
   phone                             自动选手机，默认熄屏、不因空闲休眠、实体键盘
   phone send                        在 Mac 上选择一个或多个文件，发送到手机「下载」
-  phone get                         从手机选择一个或多个文件，保存到 Mac 接收目录
+  phone get                         浏览或搜索手机文件，选择一个或多个保存到 Mac
+  phone search 关键词 [手机目录]     按文件名搜索并列出完整路径，默认搜索 /sdcard
   phone folder                      为以后的下载选一个 Mac 文件夹，无需连接手机
   phone list                        查看 ADB 设备列表和序列号
   phone update                      通过 Homebrew 检查并更新 scrcpy，无需连接手机
@@ -55,6 +57,9 @@ function phone {
   phone get 报告.pdf 照片.jpg       一次取回手机「下载」里的多个文件
                                     传文件遇到同名时，新副本会自动加编号
   phone get --to .                  只把这次选的文件存到当前目录
+  phone search 报告                 搜索共享存储中名称含「报告」的文件
+  phone search .jpg DCIM            搜索 DCIM 及子目录，不区分英文大小写
+  phone get "/sdcard/DCIM/a b.jpg"  用搜索结果中的完整路径取回文件
   phone folder --reset              恢复 Mac 默认的「下载」目录
   phone -s 序列号 get               指定要取文件的手机
   phone usb                         插线投屏，手机熄屏且不因空闲休眠
@@ -74,7 +79,7 @@ function phone {
   ⌘1  (Command+1)                  回到手机主屏幕
   ⌘2  (Command+2)                  打开最近任务，点击卡片即可切换 App
   ⌘U  (Command+U)                  从 Mac 选文件，发送到当前手机的「下载」
-  ⌘D  (Command+D)                  从当前手机选文件，取回 Mac
+  ⌘D  (Command+D)                  从当前手机选文件，按 ⌘F 输入文件名，回车搜索
                                     在文件列表中按住 ⌘ 点选多个，按住 Shift 连选
   ⌘,  (Command+逗号)               选择并记住 Mac 接收文件的目录
   Option+O                         熄灭手机屏幕，继续投屏
@@ -159,6 +164,9 @@ function phone {
             shift
             /bin/zsh -f "$script_dir/phone-transfer.zsh" folder "$@"
             return $? ;;
+        search)
+            (( $# == 2 || $# == 3 )) && [[ $2 == *[^[:space:]]* && ( $# == 2 || -n $3 ) ]] ||
+                { print -ru2 -- '用法：phone search 关键词 [手机目录]'; return 2; } ;;
         send|get)
             local -a transfer_files
             local get_folder=
@@ -252,7 +260,7 @@ function phone {
 
     if (( ${#candidates} == 1 )); then
         target=$candidates[1]
-    elif [[ $mode == (auto|send|get) ]] && (( ${#candidates} == 2 && ${#usb_devices} == 1 && ${#wireless_devices} == 1 )); then
+    elif [[ $mode == (auto|send|get|search) ]] && (( ${#candidates} == 2 && ${#usb_devices} == 1 && ${#wireless_devices} == 1 )); then
         # A TCP endpoint and a USB serial may represent the same handset.
         if hardware_serial=$("$adb_bin" -s "$wireless_devices[1]" shell -T getprop ro.serialno 2>/dev/null) &&
             [[ ${hardware_serial%$'\r'} == "$usb_devices[1]" ]]; then
@@ -263,7 +271,7 @@ function phone {
     if [[ -z $target ]]; then
         if (( ${#candidates} == 0 )); then
             print -ru2 -- 'phone：没有符合条件的在线设备。请检查无线调试，或解锁手机并允许 USB 调试。'
-        elif [[ $mode == (send|get) ]]; then
+        elif [[ $mode == (send|get|search) ]]; then
             print -ru2 -- "phone：有多台在线设备，请用 phone -s 序列号 $mode 指定手机。"
         else
             print -ru2 -- 'phone：无法唯一确定目标。请从下方复制序列号，运行 phone -s 序列号。'
@@ -272,7 +280,7 @@ function phone {
         return 1
     fi
 
-    if [[ $mode == (send|get) ]]; then
+    if [[ $mode == (send|get|search) ]]; then
         shift
         /bin/zsh -f "$script_dir/phone-transfer.zsh" "$mode" "$adb_bin" "$target" "$@"
         return $?

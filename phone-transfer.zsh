@@ -17,7 +17,7 @@ failure_message=
 remote() { "$adb_bin" -s "$serial" shell -T "$1"; }
 choose() { /usr/bin/osascript -l JavaScript "$picker" "$@"; }
 
-# The open picker starts one short-lived reader per directory. Exec adb so that
+# The open picker starts one short-lived reader per request. Exec adb so that
 # cancelling the read also stops the process that is talking to the phone.
 if [[ $mode == list ]]; then
     file=$4
@@ -31,6 +31,46 @@ if [[ $mode == list ]]; then
             printf "%s%s\000" "$kind" "${entry#./}"
         done'
     exec "$adb_bin" -s "$serial" shell -T "cd ${(qq)file} && [ -r . ] && $list_command"
+fi
+
+if [[ $mode == (search|search0) ]]; then
+    [[ $# -ge 4 && $# -le 5 && $4 == *[^[:space:]]* ]] || exit 2
+    folder=${5:-/sdcard}
+    [[ $folder == /* ]] || folder=/sdcard/$folder
+    folder=${folder%/}
+    if [[ $folder != /sdcard(|/*) || "/$folder/" == */../* ]]; then
+        print -ru2 -- 'phone：请指定 /sdcard 下的目录，例如 Download 或 /sdcard/DCIM。'
+        exit 2
+    fi
+    # Escape find's pattern characters, then quote both arguments for the device shell.
+    pattern="*${4//(#m)[*?\[\]\\]/\\$MATCH}*"
+    search_command="dir=${(qq)folder} pattern=${(qq)pattern}"'
+        [ -d "$dir" ] && [ -r "$dir" ] && [ -x "$dir" ] || exit 2
+        # Keep NUL-delimited paths on stdout even if some app folders deny access.
+        exec 3>&1
+        errors=$(find -H "$dir" -type d ! -readable -prune -o \
+            -iname "$pattern" -type f -readable -print0 2>&1 >&3) || {
+            case "$errors" in
+                *"Permission denied"*) exit 3 ;;
+                *) printf "%s\n" "$errors" >&2; exit 2 ;;
+            esac
+        }'
+    if [[ $mode == search0 ]]; then
+        exec "$adb_bin" -s "$serial" shell -T "$search_command"
+    fi
+    matches=$(remote "$search_command")
+    case $? in
+        0) ;;
+        3) print -ru2 -- 'phone：已跳过无权访问的目录。' ;;
+        *) print -ru2 -- 'phone：搜索失败，请检查连接、目录和读取权限。'; exit 1 ;;
+    esac
+    if [[ -n $matches ]]; then
+        matches=${matches%$'\0'}
+        print -rl -- "${(@V0)matches}"
+    else
+        print -ru2 -- 'phone：未找到匹配的文件。'
+    fi
+    exit 0
 fi
 
 fail() { failure_message=$*; print -ru2 -- "phone：$failure_message"; exit 1; }
