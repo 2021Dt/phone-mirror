@@ -9,15 +9,19 @@ static NSURL *workerURL;
 static NSTask *activeTransfer;
 static NSString *serial;
 static const OSType signature = 'Phne';
-enum { PhoneHome = 1, PhoneRecents, PhoneSend, PhoneGet, PhoneFolder };
+enum { PhoneHome = 1, PhoneRecents, PhoneSend, PhoneGet, PhoneFolder,
+       PhonePaste, PhoneCopy, PhoneWeChat, PhoneSaved };
 static struct {
     UInt32 code;
+    UInt32 modifiers;
     const char *label;
     EventHotKeyRef registration;
 } shortcuts[] = {
-    { kVK_ANSI_1, "⌘1", NULL }, { kVK_ANSI_2, "⌘2", NULL },
-    { kVK_ANSI_U, "⌘U", NULL }, { kVK_ANSI_D, "⌘D", NULL },
-    { kVK_ANSI_Comma, "⌘,", NULL }
+    { kVK_ANSI_1, cmdKey, "⌘1", NULL }, { kVK_ANSI_2, cmdKey, "⌘2", NULL },
+    { kVK_ANSI_U, cmdKey, "⌘U", NULL }, { kVK_ANSI_D, cmdKey, "⌘D", NULL },
+    { kVK_ANSI_Comma, cmdKey, "⌘,", NULL },
+    { kVK_ANSI_V, cmdKey, "⌘V", NULL }, { kVK_ANSI_C, cmdKey, "⌘C", NULL },
+    { kVK_ANSI_V, cmdKey | shiftKey, "⇧⌘V", NULL }, { kVK_ANSI_C, cmdKey | shiftKey, "⇧⌘C", NULL }
 };
 
 static BOOL mirrorIsActive(void) {
@@ -32,7 +36,7 @@ static void updateRegistration(void) {
     for (UInt32 i = 0; i < sizeof(shortcuts) / sizeof(shortcuts[0]); ++i) {
         if (active && !shortcuts[i].registration) {
             EventHotKeyID key = { signature, i + 1 };
-            OSStatus status = RegisterEventHotKey(shortcuts[i].code, cmdKey, key,
+            OSStatus status = RegisterEventHotKey(shortcuts[i].code, shortcuts[i].modifiers, key,
                 GetEventDispatcherTarget(), 0, &shortcuts[i].registration);
             if (status != noErr) {
                 fprintf(stderr, "phone：无法启用 %s（macOS 错误 %d）。\n",
@@ -45,17 +49,30 @@ static void updateRegistration(void) {
         if (!shortcuts[i].registration) allRegistered = NO;
     }
     if (!announced && allRegistered) {
-        fprintf(stderr, "phone · 投屏窗口的导航和文件快捷键已启用。\n");
+        fprintf(stderr, "phone · 投屏窗口的导航、剪贴板和文件快捷键已启用。\n");
         announced = YES;
     }
 }
 
-static void startTransfer(NSString *mode) {
+static void sendKey(NSString *keycode) {
+    NSTask *task = [[NSTask alloc] init];
+    task.executableURL = adbURL;
+    task.arguments = @[@"-s", serial, @"shell", @"input", @"keyevent", keycode];
+    task.standardInput = NSFileHandle.fileHandleWithNullDevice;
+    NSError *error = nil;
+    if (![task launchAndReturnError:&error]) {
+        NSBeep();
+        fprintf(stderr, "phone：无法运行 adb（%s）。\n", error.localizedDescription.UTF8String);
+    }
+}
+
+static void startTransfer(NSString *mode, NSString *clipAction) {
     if (activeTransfer) return;
     NSTask *task = [[NSTask alloc] init];
     task.executableURL = [NSURL fileURLWithPath:@"/bin/zsh"];
     NSMutableArray *args = [NSMutableArray arrayWithObjects:@"-f", workerURL.path, mode, nil];
     if (![mode isEqualToString:@"folder"]) [args addObjectsFromArray:@[adbURL.path, serial]];
+    if (clipAction) [args addObject:clipAction];
     task.arguments = args;
     NSMutableDictionary *environment = [NSProcessInfo.processInfo.environment mutableCopy];
     environment[@"PHONE_WINDOW_FEEDBACK"] = @"1";
@@ -63,7 +80,11 @@ static void startTransfer(NSString *mode) {
     task.standardInput = NSFileHandle.fileHandleWithNullDevice;
     task.terminationHandler = ^(NSTask *finished) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (activeTransfer == finished) activeTransfer = nil;
+            if (activeTransfer != finished) return;
+            activeTransfer = nil;
+            if ([clipAction isEqualToString:@"paste"] && !finished.terminationStatus && mirrorIsActive()) {
+                sendKey(@"KEYCODE_PASTE");
+            }
         });
     };
     NSError *error = nil;
@@ -71,7 +92,7 @@ static void startTransfer(NSString *mode) {
     if (![task launchAndReturnError:&error]) {
         activeTransfer = nil;
         NSBeep();
-        fprintf(stderr, "phone：无法打开文件选择器（%s）。\n", error.localizedDescription.UTF8String);
+        fprintf(stderr, "phone：无法启动传输（%s）。\n", error.localizedDescription.UTF8String);
     }
 }
 
@@ -82,22 +103,17 @@ static OSStatus handleShortcut(EventHandlerCallRef next, EventRef event, void *c
     if (status != noErr || key.signature != signature || !mirrorIsActive()) {
         return eventNotHandledErr;
     }
-    NSString *action;
     switch (key.id) {
-        case PhoneHome: action = @"KEYCODE_HOME"; break;
-        case PhoneRecents: action = @"KEYCODE_APP_SWITCH"; break;
-        case PhoneSend: startTransfer(@"send"); return noErr;
-        case PhoneGet: startTransfer(@"get"); return noErr;
-        case PhoneFolder: startTransfer(@"folder"); return noErr;
+        case PhoneHome: sendKey(@"KEYCODE_HOME"); break;
+        case PhoneRecents: sendKey(@"KEYCODE_APP_SWITCH"); break;
+        case PhoneSend: startTransfer(@"send", nil); break;
+        case PhoneGet: startTransfer(@"get", nil); break;
+        case PhoneFolder: startTransfer(@"folder", nil); break;
+        case PhonePaste: startTransfer(@"clip", @"paste"); break;
+        case PhoneCopy: startTransfer(@"clip", @"pull"); break;
+        case PhoneWeChat: startTransfer(@"clip", @"wechat"); break;
+        case PhoneSaved: startTransfer(@"clip", @"saved"); break;
         default: return eventNotHandledErr;
-    }
-    NSTask *task = [[NSTask alloc] init];
-    task.executableURL = adbURL;
-    task.arguments = @[@"-s", serial, @"shell", @"input", @"keyevent", action];
-    task.standardInput = NSFileHandle.fileHandleWithNullDevice;
-    NSError *error = nil;
-    if (![task launchAndReturnError:&error]) {
-        fprintf(stderr, "phone：无法运行 adb（%s）。\n", error.localizedDescription.UTF8String);
     }
     return noErr;
 }

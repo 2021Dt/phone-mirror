@@ -104,11 +104,19 @@ cleanup() {
     local result=$?
     if [[ -n $local_stage ]]; then /bin/rm -rf -- "$local_stage"; fi
     if [[ -n $remote_stage ]]; then
-        remote "rm -f ${(qq)remote_stage}/payload && rmdir ${(qq)remote_stage}" >/dev/null ||
+        local staged_files="${(qq)remote_stage}/payload"
+        if [[ $mode == clip ]]; then
+            staged_files="${(qq)remote_stage}/phone-clipboard.jar ${(qq)remote_stage}/scrcpy-server"
+        fi
+        remote "rm -f $staged_files && rmdir ${(qq)remote_stage}" >/dev/null ||
             print -ru2 -- "phone：未能清理手机上的临时目录 $remote_stage"
     fi
     if [[ $PHONE_WINDOW_FEEDBACK == 1 && $result != (0|130|143) ]]; then
-        choose error "${failure_message:-请检查手机连接和保存目录，然后重试。}" >/dev/null || :
+        if [[ $mode == clip ]]; then
+            choose notify "${failure_message:-请检查手机连接和剪贴板。}" >/dev/null || :
+        else
+            choose error "${failure_message:-请检查手机连接和保存目录，然后重试。}" >/dev/null || :
+        fi
     fi
 }
 trap cleanup EXIT
@@ -119,7 +127,75 @@ if [[ $PHONE_WINDOW_FEEDBACK == 1 ]]; then
     trap '' TTIN TTOU
 fi
 
+transfer_clip() {
+    local action=$1 tools_dir=${picker:h}
+    local board=$tools_dir/phone-pasteboard
+    local generation mime size name command_line result uri reply stage
+    local export_mode=export
+    [[ -x $board && -r $tools_dir/phone-clipboard.jar && -r $tools_dir/scrcpy-server ]] ||
+        fail '缺少剪贴板组件，请重新安装 phone-mirror。'
+    local_stage=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/phone-clip.XXXXXXXX") || exit 1
+    local payload=$local_stage/clip
+    case $action in
+        pull|saved)
+            generation=$("$board" count) || fail '无法访问 Mac 剪贴板。' ;;
+        paste|push|wechat)
+            [[ $action != paste ]] || export_mode=paste
+            mime=$("$board" "$export_mode" "$payload")
+            result=$?
+            (( result != 5 )) || fail 'Mac 剪贴板已变化，请重新粘贴。'
+            (( result == 0 )) || fail '请复制一张图片、截图或单个图片文件（最多 64 MB）。'
+            [[ $mime == (image/png|image/jpeg|image/gif|image/webp|text/plain) ]] || fail '无法识别剪贴板格式。'
+            size=$(/usr/bin/stat -f %z "$payload") || exit 1
+            name="Phone-$(/usr/bin/uuidgen).${mime#*/}" ;;
+        *) fail '未知的剪贴板操作。' ;;
+    esac
+
+    stage=$(remote 'mktemp -d /data/local/tmp/phone-clip.XXXXXXXX') || fail '无法在手机上准备剪贴板组件。'
+    [[ $stage == /data/local/tmp/phone-clip.[a-zA-Z0-9]## ]] || fail '手机返回的临时目录无效。'
+    remote_stage=$stage
+    "$adb_bin" -s "$serial" push "$tools_dir/phone-clipboard.jar" "$tools_dir/scrcpy-server" "$stage/" > /dev/null 2>&1 ||
+        fail '无法传送剪贴板组件，请检查手机连接。'
+    command_line="cd $stage && chmod 400 phone-clipboard.jar scrcpy-server && CLASSPATH=$stage/phone-clipboard.jar:$stage/scrcpy-server app_process / PhoneClipboard"
+    if [[ $action == (pull|saved) ]]; then
+        remote "$command_line $action" > "$payload"
+        result=$?
+        if (( result == 4 )); then
+            [[ $action != saved ]] || fail '没有找到最近 3 分钟微信保存的图片。请先在微信中长按图片并保存。'
+            fail '手机剪贴板里没有可读取的图片。微信里也可以长按保存图片，再按 ⇧⌘C。'
+        fi
+        (( result == 0 )) || fail '手机图片读取失败。可在微信中保存图片，再按 ⇧⌘C。'
+        "$board" import "$payload" "$generation"
+        result=$?
+        (( result != 5 )) || fail 'Mac 剪贴板有新内容，已保留。'
+        (( result == 0 )) || fail '无法将这张图片放入 Mac 剪贴板。'
+        report_success '图片已复制到 Mac，可按 ⌘V 粘贴。'
+        return
+    fi
+    if [[ $mime == text/plain ]]; then
+        remote "$command_line text" < "$payload" || fail '文字粘贴失败，请尝试左 Option+V。'
+        return
+    fi
+    local mode_on_phone=push
+    [[ $action != wechat ]] || mode_on_phone=wechat
+    uri=$(remote "$command_line $mode_on_phone $mime $name $size" < "$payload")
+    result=$?
+    (( result != 6 )) || fail '图片已存入手机相册，但系统未写入剪贴板。可按 ⇧⌘V 打开微信分享。'
+    (( result == 0 )) && [[ $uri == content://media/(external|external_primary)/images/media/<-> ]] ||
+        fail '无法把图片传入手机，请检查连接和存储空间。'
+    if [[ $action == wechat ]]; then
+        reply=$(remote "am start -a android.intent.action.SEND -t $mime --grant-read-uri-permission --eu android.intent.extra.STREAM $uri -n com.tencent.mm/.ui.tools.ShareImgUI" 2>&1) &&
+            [[ $reply != *Error* && $reply != *Exception* ]] || fail '微信分享未打开。图片已存入手机相册，请手动选择。'
+        print -r -- 'phone：请在微信中选择收件人并确认。'
+    elif [[ $action == push ]]; then
+        report_success '图片已复制到手机剪贴板。'
+    else
+        print -r -- 'phone：图片已复制到手机。如果聊天框不支持图片粘贴，可按 ⇧⌘V 打开微信分享。'
+    fi
+}
+
 case $mode in
+    clip) transfer_clip "$4"; exit $? ;;
     folder)
         if [[ $2 == --reset ]]; then
             /bin/rm -f -- "$preference" || exit 1

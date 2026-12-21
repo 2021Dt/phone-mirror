@@ -13,6 +13,22 @@ class PhoneMirror < Formula
   depends_on "scrcpy"
   depends_on "sdl3"
 
+  # The stable 0.3.0 archive predates the image clipboard helpers.
+  head do
+    url "https://github.com/2021Dt/phone-mirror.git", branch: "main"
+    depends_on "openjdk@21" => :build
+
+    resource "android-api" do
+      url "https://repo.maven.apache.org/maven2/com/google/android/android/4.1.1.4/android-4.1.1.4.jar", using: :nounzip
+      sha256 "84072541cbb711eff89f7277100ff854929a446dba7ceb1b195c340e0b4fd3cb"
+    end
+
+    resource "r8" do
+      url "https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.9.35/r8-8.9.35.jar", using: :nounzip
+      sha256 "204b2fc2b0f4e888dc0ef748b58090def1bf4185068d36abbb94841dbc7107a8"
+    end
+  end
+
   # scrcpy's client and server use a version-specific control protocol.
   resource "scrcpy-source" do
     url "https://github.com/Genymobile/scrcpy/archive/refs/tags/v5.0.1.tar.gz"
@@ -41,6 +57,17 @@ class PhoneMirror < Formula
 
     system ENV.cc, "-Os", "-fobjc-arc", "phone-hotkeys.m",
            "-framework", "AppKit", "-framework", "Carbon", "-o", "phone-hotkeys"
+    if build.head?
+      system ENV.cc, "-Os", "-fobjc-arc", "phone-pasteboard.m",
+             "-framework", "AppKit", "-framework", "ImageIO", "-o", "phone-pasteboard"
+      resource("android-api").stage { cp Dir["*.jar"].fetch(0), buildpath/"android.jar" }
+      resource("r8").stage { cp Dir["*.jar"].fetch(0), buildpath/"r8.jar" }
+      jdk = Formula["openjdk@21"].opt_bin
+      system jdk/"javac", "--release", "8", "-cp", "android.jar", "PhoneClipboard.java"
+      system jdk/"java", "-cp", "r8.jar", "com.android.tools.r8.D8", "--min-api", "23",
+             "--lib", "android.jar", "--output", "phone-clipboard.jar", "PhoneClipboard.class"
+      libexec.install "phone-pasteboard", "phone-clipboard.jar"
+    end
     libexec.install "phone.zsh", "phone-transfer.zsh", "phone-picker.js", "phone-hotkeys"
     (libexec/"phone.zsh").chmod 0755
     bin.install_symlink libexec/"phone.zsh" => "phone"
@@ -56,6 +83,12 @@ class PhoneMirror < Formula
   test do
     help = shell_output("#{bin}/phone -h")
     assert_match "phone get", help
+    if build.head?
+      assert_match "phone clip", help
+      assert_match "phone search", help
+      assert_predicate libexec/"phone-pasteboard", :executable?
+      assert_path_exists libexec/"phone-clipboard.jar"
+    end
     assert_match "--trackpad=wheel", help
     assert_match "scrcpy 5.0.1", shell_output("#{libexec}/phone-scrcpy-touch --version")
     assert_path_exists libexec/"scrcpy-server"

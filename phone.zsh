@@ -8,17 +8,18 @@ function phone {
       phone -s 序列号 [投屏选项] | phone list | phone update | phone -h
       phone send [Mac文件 ...] | phone get [手机文件 ...] [--to Mac目录]（可在子命令前加 -s 序列号）
       phone search 关键词 [手机目录]（可在子命令前加 -s 序列号）
+      phone clip push|pull|wechat|saved（可在子命令前加 -s 序列号）
       phone folder [Mac目录 | --reset]
       投屏选项：-S / --screen-off、--screen-on、--keyboard=sdk / --keyboard=uhid
                 --screen-off-timeout=秒数 或 --keep-active、--trackpad=touch / --trackpad=wheel
       phone pair 地址:配对端口 | phone connect 地址:连接端口'
     local -a launch_options scrcpy_options
     local requested= endpoint= endpoint_host adb_bin scrcpy_bin
-    if [[ $1 == -s && -n $2 && $2 != -* && $3 == (send|get|search) ]]; then
+    if [[ $1 == -s && -n $2 && $2 != -* && $3 == (send|get|search|clip) ]]; then
         requested=$2
         shift 2
     fi
-    if [[ $1 != (send|get|search|folder) ]]; then
+    if [[ $1 != (send|get|search|clip|folder) ]]; then
         while [[ ${argv[-1]} == (-S|--screen-off|--screen-on|--keyboard=sdk|--keyboard=uhid|--screen-off-timeout=*|--keep-active|--trackpad=touch|--trackpad=wheel) ]]; do
             launch_options=("${argv[-1]}" "${launch_options[@]}")
             shift -p
@@ -40,6 +41,8 @@ function phone {
   phone send                        在 Mac 上选择一个或多个文件，发送到手机「下载」
   phone get                         浏览或搜索手机文件，选择一个或多个保存到 Mac
   phone search 关键词 [手机目录]     按文件名搜索并列出完整路径，默认搜索 /sdcard
+  phone clip push / pull            把剪贴板图片复制到手机 / 从手机复制到 Mac
+  phone clip wechat / saved         打开微信图片分享 / 取微信最近 3 分钟内保存的最新图片
   phone folder                      为以后的下载选一个 Mac 文件夹，无需连接手机
   phone list                        查看 ADB 设备列表和序列号
   phone update                      通过 Homebrew 检查并更新 scrcpy，无需连接手机
@@ -82,11 +85,15 @@ function phone {
   ⌘D  (Command+D)                  从当前手机选文件，按 ⌘F 输入文件名，回车搜索
                                     在文件列表中按住 ⌘ 点选多个，按住 Shift 连选
   ⌘,  (Command+逗号)               选择并记住 Mac 接收文件的目录
+  ⌘V                               粘贴 Mac 图片或文字，图片也会保存在手机相册
+  ⌘C                               把手机剪贴板里的图片复制到 Mac
+  ⇧⌘V                              用微信分享 Mac 剪贴板图片，手动选择收件人
+  ⇧⌘C                              复制微信最近 3 分钟内保存的最新图片到 Mac
   Option+O                         熄灭手机屏幕，继续投屏
   Option+Shift+O                   点亮手机屏幕
   Option+B                         返回上一页
   Option+C / Option+X              复制 / 剪切手机中选中的内容
-  Option+V                         将 Mac 剪贴板内容粘贴到手机
+  Option+V                         粘贴 Mac 剪贴板里的文字
   Option+K                         打开手机实体键盘设置（UHID 模式）
   Option+F                         切换全屏
   Option+↑ / Option+↓              调高 / 调低音量
@@ -164,6 +171,9 @@ function phone {
             shift
             /bin/zsh -f "$script_dir/phone-transfer.zsh" folder "$@"
             return $? ;;
+        clip)
+            [[ $# == 2 && $2 == (push|pull|wechat|saved) ]] ||
+                { print -ru2 -- '用法：phone clip push|pull|wechat|saved'; return 2; } ;;
         search)
             (( $# == 2 || $# == 3 )) && [[ $2 == *[^[:space:]]* && ( $# == 2 || -n $3 ) ]] ||
                 { print -ru2 -- '用法：phone search 关键词 [手机目录]'; return 2; } ;;
@@ -260,7 +270,7 @@ function phone {
 
     if (( ${#candidates} == 1 )); then
         target=$candidates[1]
-    elif [[ $mode == (auto|send|get|search) ]] && (( ${#candidates} == 2 && ${#usb_devices} == 1 && ${#wireless_devices} == 1 )); then
+    elif [[ $mode == (auto|send|get|search|clip) ]] && (( ${#candidates} == 2 && ${#usb_devices} == 1 && ${#wireless_devices} == 1 )); then
         # A TCP endpoint and a USB serial may represent the same handset.
         if hardware_serial=$("$adb_bin" -s "$wireless_devices[1]" shell -T getprop ro.serialno 2>/dev/null) &&
             [[ ${hardware_serial%$'\r'} == "$usb_devices[1]" ]]; then
@@ -271,7 +281,7 @@ function phone {
     if [[ -z $target ]]; then
         if (( ${#candidates} == 0 )); then
             print -ru2 -- 'phone：没有符合条件的在线设备。请检查无线调试，或解锁手机并允许 USB 调试。'
-        elif [[ $mode == (send|get|search) ]]; then
+        elif [[ $mode == (send|get|search|clip) ]]; then
             print -ru2 -- "phone：有多台在线设备，请用 phone -s 序列号 $mode 指定手机。"
         else
             print -ru2 -- 'phone：无法唯一确定目标。请从下方复制序列号，运行 phone -s 序列号。'
@@ -280,7 +290,7 @@ function phone {
         return 1
     fi
 
-    if [[ $mode == (send|get|search) ]]; then
+    if [[ $mode == (send|get|search|clip) ]]; then
         shift
         /bin/zsh -f "$script_dir/phone-transfer.zsh" "$mode" "$adb_bin" "$target" "$@"
         return $?
@@ -307,7 +317,9 @@ function phone {
     print -ru2 -- 'phone · 以下快捷键在投屏窗口内使用，Option 指左 Option
   屏幕：Option+O 熄屏继续投屏 / Option+Shift+O 点亮
   导航：⌘1 主屏幕 / ⌘2 最近任务 / Option+B 返回
-  输入：Option+C 复制 / Option+V 粘贴 Mac 剪贴板内容
+  文字：Option+C 复制 / Option+V 粘贴到手机
+  图片：⌘V 粘贴到手机 / ⌘C 取回手机剪贴板图片
+  微信：⇧⌘V 选收件人分享 / ⇧⌘C 复制刚保存的微信图片到 Mac
   窗口：Option+F 全屏 / Option+Q 退出'
     if [[ $trackpad == touch ]]; then
         print -ru2 -- '  触控板：双指轻扫模拟单指拖动，松手由手机处理惯性。'
