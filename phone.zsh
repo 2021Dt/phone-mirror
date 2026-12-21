@@ -10,7 +10,7 @@ function phone {
       phone search 关键词 [手机目录]（可在子命令前加 -s 序列号）
       phone clip push|pull|wechat|saved（可在子命令前加 -s 序列号）
       phone folder [Mac目录 | --reset]
-      投屏选项：-S / --screen-off、--screen-on、--keyboard=sdk / --keyboard=uhid
+      投屏选项：-S / --screen-off、--screen-on、--keyboard=mac / --keyboard=uhid / --keyboard=sdk
                 --screen-off-timeout=秒数 或 --keep-active、--trackpad=touch / --trackpad=wheel
       phone pair 地址:配对端口 | phone connect 地址:连接端口'
     local -a launch_options scrcpy_options
@@ -20,7 +20,7 @@ function phone {
         shift 2
     fi
     if [[ $1 != (send|get|search|clip|folder) ]]; then
-        while [[ ${argv[-1]} == (-S|--screen-off|--screen-on|--keyboard=sdk|--keyboard=uhid|--screen-off-timeout=*|--keep-active|--trackpad=touch|--trackpad=wheel) ]]; do
+        while [[ ${argv[-1]} == (-S|--screen-off|--screen-on|--keyboard=mac|--keyboard=sdk|--keyboard=uhid|--screen-off-timeout=*|--keep-active|--trackpad=touch|--trackpad=wheel) ]]; do
             launch_options=("${argv[-1]}" "${launch_options[@]}")
             shift -p
         done
@@ -37,7 +37,7 @@ function phone {
             print -r -- 'phone · Android 手机投屏
 
 命令
-  phone                             自动选手机，默认熄屏、不因空闲休眠、实体键盘
+  phone                             自动选手机，默认熄屏、不因空闲休眠，使用 Mac 输入法
   phone send                        在 Mac 上选择一个或多个文件，发送到手机「下载」
   phone get                         浏览或搜索手机文件，选择一个或多个保存到 Mac
   phone search 关键词 [手机目录]     按文件名搜索并列出完整路径，默认搜索 /sdcard
@@ -68,6 +68,8 @@ function phone {
   phone usb                         插线投屏，手机熄屏且不因空闲休眠
   phone --screen-on                 亮屏投屏，仍阻止空闲休眠
   phone usb --screen-on             USB 投屏，同时点亮手机屏幕
+  phone --keyboard=mac              在 Mac 上切换输入法和选词，选好后直接上屏
+  phone --keyboard=uhid             恢复原来的 Android 实体键盘模式
   phone usb --keyboard=sdk          USB 投屏，改用兼容键盘模式
   phone --screen-off               熄屏投屏，与默认行为相同，也可写 -S
   phone --screen-on --screen-off-timeout=300
@@ -124,9 +126,10 @@ function phone {
   保持熄屏投屏且不因空闲而休眠，直接运行 phone 或 phone usb 即可。
 
 键盘
-  默认使用 Android 实体键盘模式。在投屏窗口按左 Option+K，
-  在手机上为 scrcpy 键盘选择与 Mac 一致的布局。中文由手机输入法处理。
-  若实体键盘模式不适用，可在投屏命令末尾加 --keyboard=sdk。
+  默认在 Mac 上切换中英文、输入拼音和选词，确认后文字进入手机当前输入框。
+  中文、表情等会覆盖手机剪贴板。Mac 模式关闭手机文字自动同步，用左 Option+C 取回选中文字。
+  输入敏感内容前建议用 phone --keyboard=uhid，由手机输入法处理，左 Option+K 设置布局。
+  单用 --trackpad=wheel 或缺少内置客户端时沿用实体键盘。也可用 --keyboard=sdk。
 
 首次无线配对（Android 11 或更新版本）
   1. 让 Mac 和手机连到同一个可信 Wi-Fi，打开手机的「开发者选项 → 无线调试」。
@@ -213,7 +216,7 @@ function phone {
             return 2 ;;
     esac
 
-    local screen_off=yes keyboard_mode=uhid screen_timeout= keep_active=yes keep_active_explicit=no option
+    local screen_off=yes keyboard_mode= screen_timeout= keep_active=yes keep_active_explicit=no option
     local touch_client=$script_dir/phone-scrcpy-touch trackpad=wheel
     [[ -x $touch_client ]] && trackpad=touch
     for option in "${launch_options[@]}"; do
@@ -296,10 +299,18 @@ function phone {
         return $?
     fi
 
-    scrcpy_options=("--keyboard=$keyboard_mode")
-    if [[ $trackpad == touch ]]; then
+    if [[ -z $keyboard_mode ]]; then
+        if [[ $trackpad == touch ]]; then keyboard_mode=mac; else keyboard_mode=uhid; fi
+    fi
+    if [[ $keyboard_mode == mac ]]; then
+        # SDL owns composition. Keep the device clipboard used for commits off the Mac.
+        scrcpy_options=(--keyboard=sdk --prefer-text --no-clipboard-autosync)
+    else
+        scrcpy_options=("--keyboard=$keyboard_mode")
+    fi
+    if [[ $trackpad == touch || $keyboard_mode == mac ]]; then
         [[ -x $touch_client && -r $script_dir/scrcpy-server ]] || {
-            print -ru2 -- 'phone：缺少触控板客户端或配套服务端。可重新安装 phone-mirror，或用 phone --trackpad=wheel 投屏。'
+            print -ru2 -- 'phone：缺少内置客户端或配套服务端。请重新安装 phone-mirror，或用 phone --trackpad=wheel --keyboard=uhid 投屏。'
             return 1
         }
         scrcpy_bin=$touch_client
@@ -324,7 +335,9 @@ function phone {
     if [[ $trackpad == touch ]]; then
         print -ru2 -- '  触控板：双指轻扫模拟单指拖动，松手由手机处理惯性。'
     fi
-    if [[ $keyboard_mode == uhid ]]; then
+    if [[ $keyboard_mode == mac ]]; then
+        print -ru2 -- '  键盘：用 Mac 输入法切换中英文、选词。中文和表情会覆盖手机剪贴板，文字不自动同步回 Mac。'
+    elif [[ $keyboard_mode == uhid ]]; then
         print -ru2 -- '  键盘：Option+K 设置手机实体键盘布局，中文由手机输入法处理'
     fi
     if [[ -n $screen_timeout ]]; then
@@ -336,7 +349,12 @@ function phone {
   文件：⌘U 发到手机 / ⌘D 取回 Mac / ⌘, 选择 Mac 保存目录'
     local hotkeys_bin=$script_dir/phone-hotkeys
     (
-        if [[ $trackpad == touch ]]; then export SCRCPY_SERVER_PATH=$script_dir/scrcpy-server; fi
+        if [[ $scrcpy_bin == $touch_client ]]; then
+            export SCRCPY_SERVER_PATH=$script_dir/scrcpy-server
+            unset PHONE_MAC_INPUT PHONE_NATIVE_WHEEL
+            if [[ $keyboard_mode == mac ]]; then export PHONE_MAC_INPUT=1; fi
+            if [[ $trackpad == wheel ]]; then export PHONE_NATIVE_WHEEL=1; fi
+        fi
         if [[ -x $hotkeys_bin ]]; then
             "$hotkeys_bin" "$adb_bin" "$target" </dev/null &!
         else

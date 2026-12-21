@@ -45,6 +45,7 @@ class PhoneMirror < Formula
     resource("scrcpy-source").stage do
       system "/usr/bin/patch", "-p1", "-i", trackpad/"scrcpy-5.0.1.patch"
       cp [trackpad/"phone_trackpad.m", trackpad/"phone_trackpad.h"], "app/src"
+      cp [trackpad/"phone_input.m", trackpad/"phone_input.h"], "app/src" if build.head?
       system "meson", "setup", "build", "-Dcompile_server=false", "-Dportable=true", *std_meson_args
       system "meson", "compile", "-C", "build", "scrcpy"
       libexec.install "build/app/scrcpy" => "phone-scrcpy-touch"
@@ -86,6 +87,7 @@ class PhoneMirror < Formula
     if build.head?
       assert_match "phone clip", help
       assert_match "phone search", help
+      assert_match "--keyboard=mac", help
       assert_predicate libexec/"phone-pasteboard", :executable?
       assert_path_exists libexec/"phone-clipboard.jar"
     end

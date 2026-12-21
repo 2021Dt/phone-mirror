@@ -114,6 +114,7 @@
 static PhoneTrackpad *mapper;
 
 void phone_trackpad_install(struct sc_screen *screen) {
+    if (getenv("PHONE_NATIVE_WHEEL")) return;
     if (!screen->video || screen->im.camera || !screen->im.mp || !screen->im.mp->ops->process_touch) return;
     NSWindow *window = (__bridge NSWindow *)SDL_GetPointerProperty(
         SDL_GetWindowProperties(screen->window), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, NULL);

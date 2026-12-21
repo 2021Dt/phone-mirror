@@ -15,7 +15,7 @@ brew install 2021dt/phone-mirror/phone-mirror
 command -v adb >/dev/null || brew install --cask android-platform-tools
 ```
 
-图片剪贴板和文件搜索已在 `main` 分支提供。稳定版 `0.3.0` 暂未包含这两项功能。使用开发版时，首次安装命令改为 `brew install --HEAD 2021dt/phone-mirror/phone-mirror`。Java 只用于构建，手机无需安装额外应用。
+Mac 输入法、图片剪贴板和文件搜索需要开发版。稳定版 `0.3.0` 暂未包含这三项功能。使用开发版时，首次安装命令改为 `brew install --HEAD 2021dt/phone-mirror/phone-mirror`。Java 只用于构建，手机无需安装额外应用。
 
 ## 连接手机
 
@@ -42,6 +42,16 @@ flowchart TD
 
 </details>
 
+## 用 Mac 输入法打字
+
+运行 `phone`，点一下投屏里的输入框，按照 Mac 上平时的方式切换中英文。用拼音时，拼音预览和系统候选框会显示在点击位置附近。按空格或数字选词，按 Esc 取消。选词期间的退格和回车由 Mac 输入法处理。没有候选词时，回车的行为由手机应用决定。
+
+中文和表情通过 Android 的粘贴功能上屏，会覆盖手机剪贴板，可能保留在手机输入法的剪贴板历史里。普通英文逐字输入不占用剪贴板。这种模式关闭了手机文字到 Mac 的自动同步，可用左 `Option+C` 复制选中的文字。图片快捷键不变。
+
+- `phone --keyboard=uhid` 使用原来的实体键盘模式，中文由手机输入法处理。输入敏感信息或遇到禁止粘贴的输入框时，建议使用此模式或直接在手机上输入。
+- `phone --keyboard=sdk` 使用 scrcpy 的兼容键盘模式。
+- `phone --trackpad=wheel` 沿用系统安装的 scrcpy 和实体键盘。要同时使用原生滚轮和 Mac 输入法，运行 `phone --trackpad=wheel --keyboard=mac`。
+
 ## 窗口快捷键
 
 先点一下投屏窗口。
@@ -50,7 +60,7 @@ flowchart TD
 | --- | --- |
 | `⌘1` / `⌘2` | 回到手机桌面 / 打开最近使用的 App |
 | 左 `Option+B` | 返回上一页 |
-| 左 `Option+V` | 粘贴 Mac 剪贴板中的文字，也可用于输入中文 |
+| 左 `Option+C` / 左 `Option+V` | 复制手机上选中的文字到 Mac / 将 Mac 的文字粘贴到手机 |
 | `⌘V` | 将 Mac 剪贴板中的图片或文字粘贴到手机当前输入框 |
 | `⌘C` | 把已在手机上复制的图片放进 Mac 剪贴板 |
 | `⇧⌘V` | 直接打开手机微信的图片分享页，由你选择接收人并确认 |
