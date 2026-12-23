@@ -59,6 +59,7 @@ class PhoneMirror < Formula
     system ENV.cc, "-Os", "-fobjc-arc", "phone-hotkeys.m",
            "-framework", "AppKit", "-framework", "Carbon", "-o", "phone-hotkeys"
     if build.head?
+      system ENV.cc, "-Os", "phone-adb-log.c", "-o", "phone-adb-log"
       system ENV.cc, "-Os", "-fobjc-arc", "phone-pasteboard.m",
              "-framework", "AppKit", "-framework", "ImageIO", "-framework", "UniformTypeIdentifiers",
              "-o", "phone-pasteboard"
@@ -68,7 +69,7 @@ class PhoneMirror < Formula
       system jdk/"javac", "--release", "8", "-cp", "android.jar", "PhoneClipboard.java"
       system jdk/"java", "-cp", "r8.jar", "com.android.tools.r8.D8", "--min-api", "23",
              "--lib", "android.jar", "--output", "phone-clipboard.jar", "PhoneClipboard.class"
-      libexec.install "phone-pasteboard", "phone-clipboard.jar"
+      libexec.install "phone-adb-log", "phone-pasteboard", "phone-clipboard.jar"
     end
     libexec.install "phone.zsh", "phone-transfer.zsh", "phone-picker.js", "phone-hotkeys"
     (libexec/"phone.zsh").chmod 0755
@@ -89,6 +90,7 @@ class PhoneMirror < Formula
       assert_match "phone clip screen", help
       assert_match "phone search", help
       assert_match "--keyboard=mac", help
+      assert_predicate libexec/"phone-adb-log", :executable?
       assert_predicate libexec/"phone-pasteboard", :executable?
       assert_path_exists libexec/"phone-clipboard.jar"
     end

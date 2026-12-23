@@ -15,7 +15,7 @@ brew install 2021dt/phone-mirror/phone-mirror
 command -v adb >/dev/null || brew install --cask android-platform-tools
 ```
 
-Mac 输入法、图片剪贴板和文件搜索需要开发版。稳定版 `0.3.0` 暂未包含这三项功能。使用开发版时，首次安装命令改为 `brew install --HEAD 2021dt/phone-mirror/phone-mirror`。Java 只用于构建，手机无需安装额外应用。
+Mac 输入法、图片剪贴板、文件搜索和 ADB 日志自动清理需要开发版。稳定版 `0.3.0` 暂未包含这些功能。使用开发版时，首次安装命令改为 `brew install --HEAD 2021dt/phone-mirror/phone-mirror`。Java 只用于构建，手机无需安装额外应用。
 
 ## 连接手机
 
@@ -108,6 +108,16 @@ phone search 周报                          # 只列出匹配的手机文件路
 phone search .jpg DCIM                    # 在 /sdcard/DCIM 及子目录搜索
 phone get "/sdcard/Documents/周报 1.pdf"  # 按搜索结果中的完整路径取回
 ```
+
+## ADB 日志
+
+在 Mac 终端运行 `echo "${TMPDIR:-/tmp}/adb.$(id -u).log"` 可以查看默认日志路径。此文件由同一用户的本地 ADB 工具共享，`phone` 不另存副本。
+
+调用本地 ADB 时，`phone` 会根据 ADB 的时间戳清理超过 **30 天** 的记录。没有时间戳的续行跟随上一条记录，整份文件超过 30 天未更新时清空。
+
+文件超过 **10 MiB** 时会保留最新约 **8 MiB**，优先从完整行开始。清理程序会等写入停顿，最多等 1 秒，再缩减原文件，无需重启 ADB。持续高速写入时，文件可能短暂超过阈值，缩减瞬间也有丢失个别记录的可能。
+
+同一日志只启动一个清理进程。即使关掉投屏，它也会在 ADB 写入时检查大小，每小时检查一次保留期，随 ADB 服务退出。下次运行调用 ADB 的 `phone` 命令时重新检查。自定义服务器和通过 `ANDROID_ADB_LOG_PATH` 指定的路径不参与清理。
 
 ## 更新与帮助
 

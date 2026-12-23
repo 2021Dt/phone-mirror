@@ -133,6 +133,10 @@ function phone {
   输入敏感内容前建议用 phone --keyboard=uhid，由手机输入法处理，左 Option+K 设置布局。
   单用 --trackpad=wheel 或缺少内置客户端时沿用实体键盘。也可用 --keyboard=sdk。
 
+ADB 日志
+  Mac 默认日志在 $TMPDIR/adb.<用户编号>.log，保留最近 30 天。
+  超过 10 MiB 时保留最新约 8 MiB。自定义日志路径不参与清理。
+
 首次无线配对（Android 11 或更新版本）
   1. 让 Mac 和手机连到同一个可信 Wi-Fi，打开手机的「开发者选项 → 无线调试」。
   2. 点「使用配对码配对设备」，运行 phone pair 地址:配对端口，再输入配对码。
@@ -247,14 +251,23 @@ function phone {
     fi
 
     adb_bin=$(whence -p adb) || { print -ru2 -- 'phone：找不到 adb。'; return 127; }
-    case $mode in
-        list) "$adb_bin" devices -l; return $? ;;
-        pair|connect) "$adb_bin" "$mode" "$endpoint"; return $? ;;
-    esac
-
     local devices serial state details kind target hardware_serial
     local -a candidates usb_devices wireless_devices
-    devices=$("$adb_bin" devices -l) || return $?
+    local adb_result=0 log_guard=$script_dir/phone-adb-log
+    case $mode in
+        list) "$adb_bin" devices -l || adb_result=$? ;;
+        pair|connect) "$adb_bin" "$mode" "$endpoint" || adb_result=$? ;;
+        *) devices=$("$adb_bin" devices -l) || adb_result=$? ;;
+    esac
+    # The first ADB command may have started the server and opened its log.
+    if [[ -x $log_guard && -z $ADB_SERVER_SOCKET && -z $ANDROID_ADB_SERVER_ADDRESS &&
+          -z $ANDROID_ADB_SERVER_PORT && -z $ANDROID_ADB_LOG_PATH ]]; then
+        "$log_guard" </dev/null >/dev/null 2>&1 &!
+    fi
+    if (( adb_result )) || [[ $mode == (list|pair|connect) ]]; then
+        return $adb_result
+    fi
+
     while IFS=$' \t' read -r serial state details; do
         [[ $state == device && $serial != emulator-<-> ]] || continue
         if [[ " $details" == *[[:blank:]]usb:* ]]; then
