@@ -60,7 +60,8 @@ class PhoneMirror < Formula
            "-framework", "AppKit", "-framework", "Carbon", "-o", "phone-hotkeys"
     if build.head?
       system ENV.cc, "-Os", "-fobjc-arc", "phone-pasteboard.m",
-             "-framework", "AppKit", "-framework", "ImageIO", "-o", "phone-pasteboard"
+             "-framework", "AppKit", "-framework", "ImageIO", "-framework", "UniformTypeIdentifiers",
+             "-o", "phone-pasteboard"
       resource("android-api").stage { cp Dir["*.jar"].fetch(0), buildpath/"android.jar" }
       resource("r8").stage { cp Dir["*.jar"].fetch(0), buildpath/"r8.jar" }
       jdk = Formula["openjdk@21"].opt_bin
@@ -85,7 +86,7 @@ class PhoneMirror < Formula
     help = shell_output("#{bin}/phone -h")
     assert_match "phone get", help
     if build.head?
-      assert_match "phone clip", help
+      assert_match "phone clip screen", help
       assert_match "phone search", help
       assert_match "--keyboard=mac", help
       assert_predicate libexec/"phone-pasteboard", :executable?

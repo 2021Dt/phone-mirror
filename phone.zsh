@@ -8,7 +8,7 @@ function phone {
       phone -s 序列号 [投屏选项] | phone list | phone update | phone -h
       phone send [Mac文件 ...] | phone get [手机文件 ...] [--to Mac目录]（可在子命令前加 -s 序列号）
       phone search 关键词 [手机目录]（可在子命令前加 -s 序列号）
-      phone clip push|pull|wechat|saved（可在子命令前加 -s 序列号）
+      phone clip screen|push|pull|wechat|saved（可在子命令前加 -s 序列号）
       phone folder [Mac目录 | --reset]
       投屏选项：-S / --screen-off、--screen-on、--keyboard=mac / --keyboard=uhid / --keyboard=sdk
                 --screen-off-timeout=秒数 或 --keep-active、--trackpad=touch / --trackpad=wheel
@@ -41,6 +41,7 @@ function phone {
   phone send                        在 Mac 上选择一个或多个文件，发送到手机「下载」
   phone get                         浏览或搜索手机文件，选择一个或多个保存到 Mac
   phone search 关键词 [手机目录]     按文件名搜索并列出完整路径，默认搜索 /sdcard
+  phone clip screen                 将手机当前画面复制到 Mac 剪贴板
   phone clip push / pull            把剪贴板图片复制到手机 / 从手机复制到 Mac
   phone clip wechat / saved         打开微信图片分享 / 取微信最近 3 分钟内保存的最新图片
   phone folder                      为以后的下载选一个 Mac 文件夹，无需连接手机
@@ -88,7 +89,8 @@ function phone {
                                     在文件列表中按住 ⌘ 点选多个，按住 Shift 连选
   ⌘,  (Command+逗号)               选择并记住 Mac 接收文件的目录
   ⌘V                               粘贴 Mac 图片或文字，图片也会保存在手机相册
-  ⌘C                               把手机剪贴板里的图片复制到 Mac
+  ⌘C                               复制当前手机画面，切回 Mac 应用或 Finder 按 ⌘V 粘贴
+  ⌥⌘C                              取回安卓剪贴板里已经复制的图片
   ⇧⌘V                              用微信分享 Mac 剪贴板图片，手动选择收件人
   ⇧⌘C                              复制微信最近 3 分钟内保存的最新图片到 Mac
   Option+O                         熄灭手机屏幕，继续投屏
@@ -175,8 +177,8 @@ function phone {
             /bin/zsh -f "$script_dir/phone-transfer.zsh" folder "$@"
             return $? ;;
         clip)
-            [[ $# == 2 && $2 == (push|pull|wechat|saved) ]] ||
-                { print -ru2 -- '用法：phone clip push|pull|wechat|saved'; return 2; } ;;
+            [[ $# == 2 && $2 == (screen|push|pull|wechat|saved) ]] ||
+                { print -ru2 -- '用法：phone clip screen|push|pull|wechat|saved'; return 2; } ;;
         search)
             (( $# == 2 || $# == 3 )) && [[ $2 == *[^[:space:]]* && ( $# == 2 || -n $3 ) ]] ||
                 { print -ru2 -- '用法：phone search 关键词 [手机目录]'; return 2; } ;;
@@ -329,7 +331,7 @@ function phone {
   屏幕：Option+O 熄屏继续投屏 / Option+Shift+O 点亮
   导航：⌘1 主屏幕 / ⌘2 最近任务 / Option+B 返回
   文字：Option+C 复制 / Option+V 粘贴到手机
-  图片：⌘V 粘贴到手机 / ⌘C 取回手机剪贴板图片
+  图片：⌘C 复制当前手机画面 / ⌥⌘C 取回安卓剪贴板图片 / ⌘V 粘贴到手机
   微信：⇧⌘V 选收件人分享 / ⇧⌘C 复制刚保存的微信图片到 Mac
   窗口：Option+F 全屏 / Option+Q 退出'
     if [[ $trackpad == touch ]]; then

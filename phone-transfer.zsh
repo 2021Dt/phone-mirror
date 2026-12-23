@@ -127,18 +127,55 @@ if [[ $PHONE_WINDOW_FEEDBACK == 1 ]]; then
     trap '' TTIN TTOU
 fi
 
+copy_image_to_mac() {
+    local board=$1 payload=$2 generation=$3 label=$4 result receipt written name
+    receipt=$("$board" receive "$payload" "$generation")
+    result=$?
+    (( result != 5 )) || fail 'Mac 剪贴板有新内容，已保留。'
+    (( result != 4 )) || fail '手机返回的图片不完整或格式不受支持。'
+    (( result == 0 )) || fail '无法将这张图片放入 Mac 剪贴板。'
+    written=${receipt%%$'\n'*}
+    name=${receipt#*$'\n'}
+    [[ $written == <-> && $name == Phone-*.* && $name != */* && -s $local_stage/$name ]] ||
+        fail '无法确认图片已复制，请重试。'
+    payload=$local_stage/$name
+    "$board" verify "$payload" "$written"
+    result=$?
+    (( result != 5 )) || fail 'Mac 剪贴板有新内容，已保留。'
+    (( result == 0 )) || fail '未能从 Mac 剪贴板读回图片，请重试。'
+
+    # Hand off only this item's private staging file. It remains available to
+    # Finder until the clipboard is replaced, even after the mirror closes.
+    (
+        trap - EXIT
+        "$board" wait-for-change "$written"
+        /bin/rm -f -- "$payload"
+        /bin/rmdir -- "$local_stage"
+    ) </dev/null >/dev/null 2>&1 &!
+    local_stage=
+    report_success "${label}已复制，切回 Mac 应用或 Finder 按 ⌘V 粘贴。"
+}
+
 transfer_clip() {
     local action=$1 tools_dir=${picker:h}
     local board=$tools_dir/phone-pasteboard
     local generation mime size name command_line result uri reply stage
     local export_mode=export
-    [[ -x $board && -r $tools_dir/phone-clipboard.jar && -r $tools_dir/scrcpy-server ]] ||
+    [[ -x $board && ( $action == screen || ( -r $tools_dir/phone-clipboard.jar && -r $tools_dir/scrcpy-server ) ) ]] ||
         fail '缺少剪贴板组件，请重新安装 phone-mirror。'
     local_stage=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/phone-clip.XXXXXXXX") || exit 1
     local payload=$local_stage/clip
     case $action in
-        pull|saved)
-            generation=$("$board" count) || fail '无法访问 Mac 剪贴板。' ;;
+        screen|pull|saved)
+            generation=$("$board" count) || fail '无法访问 Mac 剪贴板。'
+            if [[ $action == screen ]]; then
+                # Stream the phone display directly. Never use a stale Android
+                # clipboard image, create a gallery entry, or send a copy key.
+                remote 'screencap -p' </dev/null > "$payload" && [[ -s $payload ]] ||
+                    fail '无法截取手机画面，请检查连接和当前页面的截屏限制。'
+                copy_image_to_mac "$board" "$payload" "$generation" '手机画面'
+                return
+            fi ;;
         paste|push|wechat)
             [[ $action != paste ]] || export_mode=paste
             mime=$("$board" "$export_mode" "$payload")
@@ -165,11 +202,7 @@ transfer_clip() {
             fail '手机剪贴板里没有可读取的图片。微信里也可以长按保存图片，再按 ⇧⌘C。'
         fi
         (( result == 0 )) || fail '手机图片读取失败。可在微信中保存图片，再按 ⇧⌘C。'
-        "$board" import "$payload" "$generation"
-        result=$?
-        (( result != 5 )) || fail 'Mac 剪贴板有新内容，已保留。'
-        (( result == 0 )) || fail '无法将这张图片放入 Mac 剪贴板。'
-        report_success '图片已复制到 Mac，可按 ⌘V 粘贴。'
+        copy_image_to_mac "$board" "$payload" "$generation" '图片'
         return
     fi
     if [[ $mime == text/plain ]]; then

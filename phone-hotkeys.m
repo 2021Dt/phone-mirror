@@ -10,7 +10,7 @@ static NSTask *activeTransfer;
 static NSString *serial;
 static const OSType signature = 'Phne';
 enum { PhoneHome = 1, PhoneRecents, PhoneSend, PhoneGet, PhoneFolder,
-       PhonePaste, PhoneCopy, PhoneWeChat, PhoneSaved };
+       PhonePaste, PhoneScreen, PhoneWeChat, PhoneSaved, PhoneCopy };
 static struct {
     UInt32 code;
     UInt32 modifiers;
@@ -21,7 +21,8 @@ static struct {
     { kVK_ANSI_U, cmdKey, "⌘U", NULL }, { kVK_ANSI_D, cmdKey, "⌘D", NULL },
     { kVK_ANSI_Comma, cmdKey, "⌘,", NULL },
     { kVK_ANSI_V, cmdKey, "⌘V", NULL }, { kVK_ANSI_C, cmdKey, "⌘C", NULL },
-    { kVK_ANSI_V, cmdKey | shiftKey, "⇧⌘V", NULL }, { kVK_ANSI_C, cmdKey | shiftKey, "⇧⌘C", NULL }
+    { kVK_ANSI_V, cmdKey | shiftKey, "⇧⌘V", NULL }, { kVK_ANSI_C, cmdKey | shiftKey, "⇧⌘C", NULL },
+    { kVK_ANSI_C, cmdKey | optionKey, "⌥⌘C", NULL }
 };
 
 static BOOL mirrorIsActive(void) {
@@ -110,6 +111,7 @@ static OSStatus handleShortcut(EventHandlerCallRef next, EventRef event, void *c
         case PhoneGet: startTransfer(@"get", nil); break;
         case PhoneFolder: startTransfer(@"folder", nil); break;
         case PhonePaste: startTransfer(@"clip", @"paste"); break;
+        case PhoneScreen: startTransfer(@"clip", @"screen"); break;
         case PhoneCopy: startTransfer(@"clip", @"pull"); break;
         case PhoneWeChat: startTransfer(@"clip", @"wechat"); break;
         case PhoneSaved: startTransfer(@"clip", @"saved"); break;
