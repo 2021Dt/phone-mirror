@@ -66,10 +66,13 @@ class PhoneMirror < Formula
       resource("android-api").stage { cp Dir["*.jar"].fetch(0), buildpath/"android.jar" }
       resource("r8").stage { cp Dir["*.jar"].fetch(0), buildpath/"r8.jar" }
       jdk = Formula["openjdk@21"].opt_bin
-      system jdk/"javac", "--release", "8", "-cp", "android.jar", "PhoneClipboard.java"
+      system jdk/"javac", "--release", "8", "-d", ".", "-cp", "android.jar",
+             "PhoneClipboard.java", "clipboard/ClipboardManager.java"
+      system jdk/"java", "-cp", "r8.jar", "clipboard/BuildServer.java",
+             libexec/"scrcpy-server", "phone-scrcpy-server.jar"
       system jdk/"java", "-cp", "r8.jar", "com.android.tools.r8.D8", "--min-api", "23",
              "--lib", "android.jar", "--output", "phone-clipboard.jar", "PhoneClipboard.class"
-      libexec.install "phone-adb-log", "phone-pasteboard", "phone-clipboard.jar"
+      libexec.install "phone-adb-log", "phone-pasteboard", "phone-clipboard.jar", "phone-scrcpy-server.jar"
     end
     libexec.install "phone.zsh", "phone-transfer.zsh", "phone-picker.js", "phone-hotkeys"
     (libexec/"phone.zsh").chmod 0755
@@ -88,11 +91,14 @@ class PhoneMirror < Formula
     assert_match "phone get", help
     if build.head?
       assert_match "phone clip screen", help
+      assert_match "phone clip text", help
+      assert_match "--no-clipboard-autosync", help
       assert_match "phone search", help
       assert_match "--keyboard=mac", help
       assert_predicate libexec/"phone-adb-log", :executable?
       assert_predicate libexec/"phone-pasteboard", :executable?
       assert_path_exists libexec/"phone-clipboard.jar"
+      assert_path_exists libexec/"phone-scrcpy-server.jar"
     end
     assert_match "--trackpad=wheel", help
     assert_match "scrcpy 5.0.1", shell_output("#{libexec}/phone-scrcpy-touch --version")

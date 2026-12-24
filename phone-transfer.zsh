@@ -166,7 +166,7 @@ transfer_clip() {
     local_stage=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/phone-clip.XXXXXXXX") || exit 1
     local payload=$local_stage/clip
     case $action in
-        screen|pull|saved)
+        screen|pull|saved|text)
             generation=$("$board" count) || fail '无法访问 Mac 剪贴板。'
             if [[ $action == screen ]]; then
                 # Stream the phone display directly. Never use a stale Android
@@ -194,6 +194,17 @@ transfer_clip() {
     "$adb_bin" -s "$serial" push "$tools_dir/phone-clipboard.jar" "$tools_dir/scrcpy-server" "$stage/" > /dev/null 2>&1 ||
         fail '无法传送剪贴板组件，请检查手机连接。'
     command_line="cd $stage && chmod 400 phone-clipboard.jar scrcpy-server && CLASSPATH=$stage/phone-clipboard.jar:$stage/scrcpy-server app_process / PhoneClipboard"
+    if [[ $action == text ]]; then
+        local -a results
+        remote "$command_line read-text" </dev/null | "$board" receive-text "$generation"
+        results=("${pipestatus[@]}")
+        (( results[1] != 4 )) || fail '手机剪贴板里没有可读取的文字。'
+        (( results[1] != 5 )) || fail '手机剪贴板中的文字超过 1 MiB。'
+        (( results[2] != 5 )) || fail 'Mac 剪贴板有新内容，已保留。'
+        (( results[1] == 0 && results[2] == 0 )) || fail '未能完整取回手机文字，请检查连接后重试。'
+        report_success '手机文字已复制到 Mac，按 ⌘V 粘贴。'
+        return
+    fi
     if [[ $action == (pull|saved) ]]; then
         remote "$command_line $action" > "$payload"
         result=$?

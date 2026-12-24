@@ -2,8 +2,25 @@
 #import <AppKit/AppKit.h>
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include <arpa/inet.h>
 
 static const NSUInteger maxImageBytes = 64 * 1024 * 1024;
+
+// Read a length-prefixed UTF-8 message, with no text in files, argv or logs.
+static int receiveText(NSPasteboard *board, NSInteger expected) {
+    uint32_t size;
+    if (fread(&size, sizeof(size), 1, stdin) != 1) return 4;
+    size = ntohl(size);
+    if (!size || size > 1024 * 1024) return 4;
+    NSMutableData *data = [NSMutableData dataWithLength:size];
+    if (fread(data.mutableBytes, 1, size, stdin) != size || fgetc(stdin) != EOF || ferror(stdin)) return 4;
+    NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    if (!text.length) return 4;
+    if (board.changeCount != expected) return 5;
+    [board clearContents];
+    if (![board setString:text forType:NSPasteboardTypeString]) return 1;
+    return [[board stringForType:NSPasteboardTypeString] isEqualToString:text] ? 0 : 1;
+}
 
 static NSString *imageType(NSData *data) {
     if (!data.length || data.length > maxImageBytes) return nil;
@@ -137,6 +154,8 @@ int main(int argc, const char *argv[]) {
             printf("%ld\n", (long)board.changeCount);
             return 0;
         }
+        if (argc == 3 && [action isEqualToString:@"receive-text"])
+            return receiveText(board, [@(argv[2]) integerValue]);
         if (argc == 3 && ([action isEqualToString:@"export"] || [action isEqualToString:@"paste"]))
             return exportClip(board, @(argv[2]), [action isEqualToString:@"paste"]);
         if (argc == 4 && ([action isEqualToString:@"import"] || [action isEqualToString:@"receive"]))

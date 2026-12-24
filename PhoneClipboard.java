@@ -12,7 +12,10 @@ import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
 
+import static com.genymobile.scrcpy.wrappers.ClipboardManager.MAC_LABEL;
+
 import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -125,11 +128,23 @@ public final class PhoneClipboard {
                 copy(in, System.out);
                 System.out.flush();
             }
+        } else if (mode.equals("read-text")) {
+            ClipData clip = clipboard.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return 4;
+            CharSequence value = clip.getItemAt(0).getText();
+            if (value == null || value.length() == 0) return 4;
+            byte[] bytes = value.toString().getBytes("UTF-8");
+            if (bytes.length > 1024 * 1024) return 5;
+            // The Mac can reject a short ADB read before replacing its clipboard.
+            DataOutputStream out = new DataOutputStream(System.out);
+            out.writeInt(bytes.length);
+            out.write(bytes);
+            out.flush();
         } else if (mode.equals("text")) {
             ByteArrayOutputStream text = new ByteArrayOutputStream();
             copy(System.in, text);
             String value = text.toString("UTF-8");
-            clipboard.setPrimaryClip(ClipData.newPlainText("phone", value));
+            clipboard.setPrimaryClip(ClipData.newPlainText(MAC_LABEL, value));
             ClipData actual = clipboard.getPrimaryClip();
             if (actual == null || actual.getItemCount() == 0 || !value.equals(actual.getItemAt(0).getText())) return 1;
         } else if (mode.equals("push") || mode.equals("wechat")) {
