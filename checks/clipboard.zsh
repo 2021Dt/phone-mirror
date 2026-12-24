@@ -91,6 +91,7 @@ grep -q 'Mac 剪贴板有新内容' "$work/log"
 # forward menu copies if the client always passes --no-clipboard-autosync.
 cat > "$work/phone-scrcpy-touch" <<'EOF'
 #!/bin/zsh -f
+print -r -- "${PHONE_IMAGE_SYNC:-0}" > "${0:A:h}/images"
 print -r -- "${SCRCPY_SERVER_PATH:t} ${PHONE_MAC_INPUT:-0} ${PHONE_NATIVE_WHEEL:-0} $*"
 EOF
 chmod +x "$work/phone-scrcpy-touch"
@@ -98,12 +99,22 @@ touch "$work/phone-scrcpy-server.jar"
 launch() { "$work/phone.zsh" "$@" 2>"$work/launch-log"; }
 mac='phone-scrcpy-server.jar 1 0 --serial=mock --keyboard=sdk --prefer-text'
 [[ $(launch) == "$mac --turn-screen-off --keep-active" ]]
+[[ $(<"$work/images") == 1 ]]
+export PHONE_IMAGE_SYNC=1 # must not defeat either opt-out
+[[ $(launch --no-image-autosync) == "$mac --turn-screen-off --keep-active" ]]
+[[ $(<"$work/images") == 0 ]]
 [[ $(launch usb --no-clipboard-autosync) == "$mac --no-clipboard-autosync --turn-screen-off --keep-active" ]]
+[[ $(<"$work/images") == 0 ]]
 [[ $(launch -s mock --keyboard=mac --trackpad=wheel --screen-on) == "${mac/1 0/1 1} --keep-active" ]]
+[[ $(<"$work/images") == 1 ]]
+[[ $(launch --trackpad=wheel) == "phone-scrcpy-server.jar 0 1 --serial=mock --keyboard=uhid --turn-screen-off --keep-active" ]]
+[[ $(<"$work/images") == 1 ]]
 for keyboard in uhid sdk; do
     [[ $(launch --keyboard=$keyboard) == "phone-scrcpy-server.jar 0 0 --serial=mock --keyboard=$keyboard --turn-screen-off --keep-active" ]]
+    [[ $(<"$work/images") == 1 ]]
 done
 mv "$work/phone-scrcpy-server.jar" "$work/older-bundle"
 [[ $(launch) == "scrcpy-server ${mac#* } --no-clipboard-autosync --turn-screen-off --keep-active" ]]
 grep -q '缺少新版剪贴板组件' "$work/launch-log"
+[[ $(<"$work/images") == 0 ]]
 print 'Clipboard and launcher checks passed'

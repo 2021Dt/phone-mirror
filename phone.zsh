@@ -11,7 +11,7 @@ function phone {
       phone clip text|screen|push|pull|wechat|saved（可在子命令前加 -s 序列号）
       phone folder [Mac目录 | --reset]
       投屏选项：-S / --screen-off、--screen-on、--keyboard=mac / --keyboard=uhid / --keyboard=sdk
-                --no-clipboard-autosync
+                --no-image-autosync、--no-clipboard-autosync
                 --screen-off-timeout=秒数 或 --keep-active、--trackpad=touch / --trackpad=wheel
       phone pair 地址:配对端口 | phone connect 地址:连接端口'
     local -a launch_options scrcpy_options
@@ -21,7 +21,7 @@ function phone {
         shift 2
     fi
     if [[ $1 != (send|get|search|clip|folder) ]]; then
-        while [[ ${argv[-1]} == (-S|--screen-off|--screen-on|--keyboard=mac|--keyboard=sdk|--keyboard=uhid|--no-clipboard-autosync|--screen-off-timeout=*|--keep-active|--trackpad=touch|--trackpad=wheel) ]]; do
+        while [[ ${argv[-1]} == (-S|--screen-off|--screen-on|--keyboard=mac|--keyboard=sdk|--keyboard=uhid|--no-clipboard-autosync|--no-image-autosync|--screen-off-timeout=*|--keep-active|--trackpad=touch|--trackpad=wheel) ]]; do
             launch_options=("${argv[-1]}" "${launch_options[@]}")
             shift -p
         done
@@ -72,7 +72,8 @@ function phone {
   phone --screen-on                 亮屏投屏，仍阻止空闲休眠
   phone usb --screen-on             USB 投屏，同时点亮手机屏幕
   phone --keyboard=mac              在 Mac 上切换输入法和选词，选好后直接上屏
-  phone --no-clipboard-autosync     本次投屏关闭文字自动同步，仍可手动复制
+  phone --no-image-autosync         本次投屏只自动同步文字，图片仍可手动取回
+  phone --no-clipboard-autosync     本次投屏关闭文字和图片自动同步，仍可手动复制
   phone --keyboard=uhid             恢复原来的 Android 实体键盘模式
   phone usb --keyboard=sdk          USB 投屏，改用兼容键盘模式
   phone --screen-off               熄屏投屏，与默认行为相同，也可写 -S
@@ -132,8 +133,9 @@ function phone {
 
 键盘
   默认在 Mac 上切换中英文、输入拼音和选词，确认后文字进入手机当前输入框。
-  投屏期间，在手机上长按文字点「复制」，切回 Mac 按 ⌘V 即可粘贴。
-  中文和表情上屏会覆盖手机剪贴板，但不会自动传回 Mac。图片仍用上面的快捷键。
+  投屏期间，在手机上长按文字或图片点「复制」，切回 Mac 按 ⌘V 即可粘贴。
+  图片需要应用写入 Android 系统剪贴板并允许读取。应用只支持保存时可用上面的快捷键。
+  中文和表情上屏会覆盖手机剪贴板，但不会自动传回 Mac。
   输入敏感内容前建议用 phone --keyboard=uhid，由手机输入法处理，左 Option+K 设置布局。
   单用 --trackpad=wheel 或缺少内置客户端时沿用实体键盘。也可用 --keyboard=sdk。
 
@@ -228,7 +230,7 @@ ADB 日志
 
     local screen_off=yes keyboard_mode= screen_timeout= keep_active=yes keep_active_explicit=no option
     local touch_client=$script_dir/phone-scrcpy-touch trackpad=wheel
-    local server_file=$script_dir/scrcpy-server sync_text=yes
+    local server_file=$script_dir/scrcpy-server sync_text=yes sync_images=yes
     [[ -x $touch_client ]] && trackpad=touch
     for option in "${launch_options[@]}"; do
         case $option in
@@ -236,6 +238,7 @@ ADB 日志
             --screen-on) screen_off=no ;;
             --keyboard=*) keyboard_mode=${option#*=} ;;
             --no-clipboard-autosync) sync_text=no ;;
+            --no-image-autosync) sync_images=no ;;
             --trackpad=*) trackpad=${option#*=} ;;
             --keep-active) keep_active_explicit=yes ;;
             --screen-off-timeout=*)
@@ -328,7 +331,8 @@ ADB 日志
     else
         scrcpy_options=("--keyboard=$keyboard_mode")
     fi
-    if [[ $trackpad == touch || $keyboard_mode == mac ]]; then
+    if [[ $trackpad == touch || $keyboard_mode == mac ||
+          ( -x $touch_client && -r $script_dir/phone-scrcpy-server.jar ) ]]; then
         # Older bundles cannot distinguish Mac IME commits from a phone copy.
         if [[ -r $script_dir/phone-scrcpy-server.jar ]]; then
             server_file=$script_dir/phone-scrcpy-server.jar
@@ -346,6 +350,10 @@ ADB 日志
     fi
     if [[ $sync_text == no ]]; then
         scrcpy_options+=(--no-clipboard-autosync)
+    fi
+    if [[ $sync_text == no || $server_file != $script_dir/phone-scrcpy-server.jar ||
+          ! -x $script_dir/phone-pasteboard ]]; then
+        sync_images=no
     fi
     if [[ $screen_off == yes ]]; then
         scrcpy_options+=(--turn-screen-off)
@@ -365,7 +373,9 @@ ADB 日志
     if [[ $trackpad == touch ]]; then
         print -ru2 -- '  触控板：双指轻扫模拟单指拖动，松手由手机处理惯性。'
     fi
-    if [[ $sync_text == yes ]]; then
+    if [[ $sync_images == yes ]]; then
+        print -ru2 -- '  同步：手机复制文字或可读取的图片后，切回 Mac 按 ⌘V 粘贴。'
+    elif [[ $sync_text == yes ]]; then
         print -ru2 -- '  文字：在手机上长按点「复制」，切回 Mac 按 ⌘V 粘贴。'
     else
         print -ru2 -- '  文字：本次投屏已关闭自动同步，可用左 Option+C 复制选中文字。'
@@ -384,11 +394,13 @@ ADB 日志
   文件：⌘U 发到手机 / ⌘D 取回 Mac / ⌘, 选择 Mac 保存目录'
     local hotkeys_bin=$script_dir/phone-hotkeys
     (
+        unset PHONE_IMAGE_SYNC
         if [[ $scrcpy_bin == $touch_client ]]; then
             export SCRCPY_SERVER_PATH=$server_file
             unset PHONE_MAC_INPUT PHONE_NATIVE_WHEEL
             if [[ $keyboard_mode == mac ]]; then export PHONE_MAC_INPUT=1; fi
             if [[ $trackpad == wheel ]]; then export PHONE_NATIVE_WHEEL=1; fi
+            if [[ $sync_images == yes ]]; then export PHONE_IMAGE_SYNC=1; fi
         fi
         if [[ -x $hotkeys_bin ]]; then
             "$hotkeys_bin" "$adb_bin" "$target" </dev/null &!

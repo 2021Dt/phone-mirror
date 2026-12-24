@@ -45,7 +45,15 @@ class PhoneMirror < Formula
     resource("scrcpy-source").stage do
       system "/usr/bin/patch", "-p1", "-i", trackpad/"scrcpy-5.0.1.patch"
       cp [trackpad/"phone_trackpad.m", trackpad/"phone_trackpad.h"], "app/src"
-      cp [trackpad/"phone_input.m", trackpad/"phone_input.h"], "app/src" if build.head?
+      if build.head?
+        clipboard = buildpath/"clipboard"
+        system "/usr/bin/patch", "-p1", "-i", clipboard/"scrcpy-5.0.1.patch"
+        cp [trackpad/"phone_input.m", trackpad/"phone_input.h"], "app/src"
+        cp [clipboard/"phone_image.m", clipboard/"phone_image.h", clipboard/"image_io.h"], "app/src"
+        java = Pathname("server/src/main/java/com/genymobile/scrcpy")
+        cp [java/"control/DeviceMessageWriter.java", java/"control/DeviceMessage.java",
+            java/"control/ControlProtocolException.java", java/"util/StringUtils.java"], buildpath
+      end
       system "meson", "setup", "build", "-Dcompile_server=false", "-Dportable=true", *std_meson_args
       system "meson", "compile", "-C", "build", "scrcpy"
       libexec.install "build/app/scrcpy" => "phone-scrcpy-touch"
@@ -67,7 +75,8 @@ class PhoneMirror < Formula
       resource("r8").stage { cp Dir["*.jar"].fetch(0), buildpath/"r8.jar" }
       jdk = Formula["openjdk@21"].opt_bin
       system jdk/"javac", "--release", "8", "-d", ".", "-cp", "android.jar",
-             "PhoneClipboard.java", "clipboard/ClipboardManager.java"
+             "PhoneClipboard.java", "clipboard/ClipboardManager.java", "clipboard/ClipboardSync.java",
+             "DeviceMessageWriter.java", "DeviceMessage.java", "ControlProtocolException.java", "StringUtils.java"
       system jdk/"java", "-cp", "r8.jar", "clipboard/BuildServer.java",
              libexec/"scrcpy-server", "phone-scrcpy-server.jar"
       system jdk/"java", "-cp", "r8.jar", "com.android.tools.r8.D8", "--min-api", "23",
@@ -93,6 +102,7 @@ class PhoneMirror < Formula
       assert_match "phone clip screen", help
       assert_match "phone clip text", help
       assert_match "--no-clipboard-autosync", help
+      assert_match "--no-image-autosync", help
       assert_match "phone search", help
       assert_match "--keyboard=mac", help
       assert_predicate libexec/"phone-adb-log", :executable?

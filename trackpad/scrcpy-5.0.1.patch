@@ -1,20 +1,21 @@
 --- a/app/meson.build
 +++ b/app/meson.build
-@@ -1,3 +1,7 @@
+@@ -1,3 +1,8 @@
 +# phone-mirror: build native Mac input into this client.
 +add_languages('objc', native: false)
  src = [
 +    'src/phone_input.m',
++    'src/phone_image.m',
 +    'src/phone_trackpad.m',
      'src/main.c',
      'src/adb/adb.c',
-@@ -144,4 +148,5 @@
+@@ -144,4 +149,5 @@
 
  dependencies = [
-+    dependency('appleframeworks', modules: ['AppKit']),
++    dependency('appleframeworks', modules: ['AppKit', 'ImageIO', 'UniformTypeIdentifiers']),
      dependency('libavformat', version: '>= 60.3', static: static),
      dependency('libavcodec', version: '>= 60.3', static: static),
-@@ -240,4 +245,5 @@
+@@ -240,4 +246,5 @@
             include_directories: src_dir,
             install: true,
 +           objc_args: ['-fobjc-arc'],

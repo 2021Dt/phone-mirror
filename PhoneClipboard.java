@@ -88,7 +88,7 @@ public final class PhoneClipboard {
     }
 
     void setImage(Uri uri, String mime) {
-        clipboard.setPrimaryClip(new ClipData("phone", new String[] {mime}, new ClipData.Item(uri)));
+        clipboard.setPrimaryClip(new ClipData(MAC_LABEL, new String[] {mime}, new ClipData.Item(uri)));
     }
 
     Uri clipboardImage() {

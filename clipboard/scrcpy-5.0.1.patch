@@ -1,0 +1,120 @@
+diff --git a/app/src/device_msg.c b/app/src/device_msg.c
+index 2172d59..433b64b 100644
+--- a/app/src/device_msg.c
++++ b/app/src/device_msg.c
+@@ -16,6 +16,19 @@ sc_device_msg_deserialize(const uint8_t *buf, size_t len,
+
+     msg->type = buf[0];
+     switch (msg->type) {
++        case DEVICE_MSG_TYPE_PHONE_IMAGE: {
++            if (len < 6) return 0;
++            uint8_t phase = buf[1];
++            uint32_t size = sc_read32be(&buf[2]);
++            if (phase > 4 || (phase == 1 ? !size || size > 65536 : size != 0)) {
++                return -1;
++            }
++            if (size > len - 6) return 0;
++            msg->image.phase = phase;
++            msg->image.size = size;
++            msg->image.data = &buf[6];
++            return 6 + size;
++        }
+         case DEVICE_MSG_TYPE_CLIPBOARD: {
+             if (len < 5) {
+                 // at least type + empty string length
+diff --git a/app/src/device_msg.h b/app/src/device_msg.h
+index d6c701b..086a510 100644
+--- a/app/src/device_msg.h
++++ b/app/src/device_msg.h
+@@ -15,6 +15,7 @@ enum sc_device_msg_type {
+     DEVICE_MSG_TYPE_CLIPBOARD,
+     DEVICE_MSG_TYPE_ACK_CLIPBOARD,
+     DEVICE_MSG_TYPE_UHID_OUTPUT,
++    DEVICE_MSG_TYPE_PHONE_IMAGE,
+ };
+
+ struct sc_device_msg {
+@@ -31,6 +32,11 @@ struct sc_device_msg {
+             uint16_t size;
+             uint8_t *data; // owned, to be freed by free()
+         } uhid_output;
++        struct {
++            uint8_t phase;
++            uint32_t size;
++            const uint8_t *data; // borrowed until process_msg returns
++        } image;
+     };
+ };
+
+diff --git a/app/src/receiver.c b/app/src/receiver.c
+index be0be0c..194d547 100644
+--- a/app/src/receiver.c
++++ b/app/src/receiver.c
+@@ -7,6 +7,7 @@
+
+ #include "device_msg.h"
+ #include "events.h"
++#include "phone_image.h"
+ #include "util/log.h"
+ #include "util/str.h"
+ #include "util/thread.h"
+@@ -81,7 +82,11 @@ task_uhid_output(void *userdata) {
+ static void
+ process_msg(struct sc_receiver *receiver, struct sc_device_msg *msg) {
+     switch (msg->type) {
++        case DEVICE_MSG_TYPE_PHONE_IMAGE:
++            phone_image_frame(msg->image.phase, msg->image.data, msg->image.size);
++            break;
+         case DEVICE_MSG_TYPE_CLIPBOARD: {
++            phone_image_cancel();
+             // Take ownership of the text (do not destroy the msg)
+             char *text = msg->clipboard.text;
+
+@@ -215,6 +220,7 @@ run_receiver(void *data) {
+         }
+     }
+
++    phone_image_cancel();
+     receiver->cbs->on_ended(receiver, error, receiver->cbs_userdata);
+
+     return 0;
+diff --git a/app/src/server.c b/app/src/server.c
+index 335ee62..b679cea 100644
+--- a/app/src/server.c
++++ b/app/src/server.c
+@@ -219,6 +219,9 @@ execute_server(struct sc_server *server,
+     cmd[count++] = "-s";
+     cmd[count++] = serial;
+     cmd[count++] = "shell";
++    if (params->clipboard_autosync && getenv("PHONE_IMAGE_SYNC")) {
++        cmd[count++] = "PHONE_IMAGE_SYNC=1";
++    }
+     cmd[count++] = "CLASSPATH=" SC_DEVICE_SERVER_PATH;
+     cmd[count++] = "app_process";
+
+diff --git a/server/src/main/java/com/genymobile/scrcpy/control/DeviceMessageWriter.java b/server/src/main/java/com/genymobile/scrcpy/control/DeviceMessageWriter.java
+index a18a2e5..cd2042a 100644
+--- a/server/src/main/java/com/genymobile/scrcpy/control/DeviceMessageWriter.java
++++ b/server/src/main/java/com/genymobile/scrcpy/control/DeviceMessageWriter.java
+@@ -17,9 +17,20 @@ public class DeviceMessageWriter {
+
+     public DeviceMessageWriter(OutputStream rawOutputStream) {
+         dos = new DataOutputStream(new BufferedOutputStream(rawOutputStream));
++        if ("1".equals(System.getenv("PHONE_IMAGE_SYNC"))) {
++            com.genymobile.scrcpy.wrappers.ClipboardSync.attach(this);
++        }
++    }
++
++    public synchronized void writeImage(int phase, byte[] data, int length) throws IOException {
++        dos.writeByte(3);
++        dos.writeByte(phase);
++        dos.writeInt(length);
++        if (length != 0) dos.write(data, 0, length);
++        dos.flush();
+     }
+
+-    public void write(DeviceMessage msg) throws IOException {
++    public synchronized void write(DeviceMessage msg) throws IOException {
+         int type = msg.getType();
+         dos.writeByte(type);
+         switch (type) {
